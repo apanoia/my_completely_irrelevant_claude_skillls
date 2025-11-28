@@ -18,7 +18,7 @@ A collection of Claude skills for use in Claude Projects.
 
 ### Option 2: Manual installation
 1. Clone this repository
-2. Zip the skill folder (e.g., `zip -r github-push.skill skills/github-push`)
+2. Zip the skill folder (e.g., `zip -r github-cli.skill skills/github-cli`)
 3. Upload the `.skill` file to your Claude Project
 
 ## Creating Releases
@@ -26,7 +26,7 @@ A collection of Claude skills for use in Claude Projects.
 Tag a commit with the skill name and version:
 
 ```bash
-git tag github-push-v1.0.0
+git tag github-cli-v1.0.0
 git push origin --tags
 ```
 
