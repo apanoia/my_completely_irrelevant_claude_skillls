@@ -23,6 +23,19 @@ bash scripts/github_push.sh -t TOKEN -r owner/repo -f local.py -d path/in/repo.p
 
 ## Requirements
 
+### Claude.ai Network Allowlist
+
+When using this skill in Claude.ai Projects, you must whitelist `api.github.com` in your project's network settings:
+
+1. Go to your Claude Project settings
+2. Find **Network/Egress settings**
+3. Add `api.github.com` to the allowed domains
+4. **Start a new chat** (network settings load at conversation start)
+
+> **Note:** The domain `github.com` (without `api.`) is not sufficient - the REST API uses `api.github.com`.
+
+### GitHub Personal Access Token
+
 A GitHub Personal Access Token (PAT) is required. Token can be passed via `--token`/`-t` flag or `GITHUB_TOKEN` environment variable.
 
 ### Fine-grained PAT (recommended)
