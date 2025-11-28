@@ -1,0 +1,75 @@
+name: Release Skill
+
+on:
+  push:
+    tags:
+      - '*-v*'  # Matches: skill-name-v1.0.0
+  workflow_dispatch:
+    inputs:
+      skill_name:
+        description: 'Skill name (folder name under skills/)'
+        required: true
+        type: string
+      version:
+        description: 'Version (e.g., 1.0.0)'
+        required: true
+        type: string
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine skill and version
+        id: info
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            SKILL="${{ inputs.skill_name }}"
+            VERSION="${{ inputs.version }}"
+          else
+            # Parse from tag: skill-name-v1.0.0
+            TAG="${GITHUB_REF#refs/tags/}"
+            # Extract version (everything after last -v)
+            VERSION="${TAG##*-v}"
+            # Extract skill name (everything before -v)
+            SKILL="${TAG%-v*}"
+          fi
+          echo "skill=$SKILL" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Skill: $SKILL, Version: $VERSION"
+
+      - name: Verify skill exists
+        run: |
+          SKILL="${{ steps.info.outputs.skill }}"
+          if [ ! -d "skills/$SKILL" ]; then
+            echo "❌ Skill not found: skills/$SKILL"
+            exit 1
+          fi
+          if [ ! -f "skills/$SKILL/SKILL.md" ]; then
+            echo "❌ SKILL.md not found in skills/$SKILL"
+            exit 1
+          fi
+          echo "✅ Found skill: $SKILL"
+
+      - name: Package skill
+        run: |
+          SKILL="${{ steps.info.outputs.skill }}"
+          VERSION="${{ steps.info.outputs.version }}"
+          
+          cd skills
+          zip -r "../${SKILL}-v${VERSION}.skill" "$SKILL"
+          cd ..
+          
+          echo "📦 Created: ${SKILL}-v${VERSION}.skill"
+          ls -lh "${SKILL}-v${VERSION}.skill"
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          name: "${{ steps.info.outputs.skill }} v${{ steps.info.outputs.version }}"
+          tag_name: "${{ steps.info.outputs.skill }}-v${{ steps.info.outputs.version }}"
+          files: "*.skill"
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
