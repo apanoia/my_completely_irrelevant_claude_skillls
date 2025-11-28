@@ -1,2 +1,37 @@
-# my_completely_irrelevant_claude_skillls
-A repository where to store whatever Claude skills that I create for my own usage and benefit (or yours if it suits you)
+# My Claude Skills
+
+A collection of Claude skills for use in Claude Projects.
+
+## Available Skills
+
+| Skill | Description |
+|-------|-------------|
+| [github-push](skills/github-push/) | Push files to GitHub repositories using REST API (no git required) |
+| [self-extracting-script](skills/self-extracting-script/) | Create self-extracting Bash scripts from any payload |
+
+## Installation
+
+### Option 1: Download .skill file from Releases
+1. Go to [Releases](../../releases)
+2. Download the `.skill` file for the skill you want
+3. Upload to your Claude Project
+
+### Option 2: Manual installation
+1. Clone this repository
+2. Zip the skill folder (e.g., `zip -r github-push.skill skills/github-push`)
+3. Upload the `.skill` file to your Claude Project
+
+## Creating Releases
+
+Tag a commit with the skill name and version:
+
+```bash
+git tag github-push-v1.0.0
+git push origin --tags
+```
+
+Or use the GitHub Actions workflow dispatch to manually create a release.
+
+## License
+
+MIT
