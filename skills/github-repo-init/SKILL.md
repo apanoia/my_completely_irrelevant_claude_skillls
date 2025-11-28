@@ -36,6 +36,19 @@ Empty repo → github-repo-init → github-push (now works!)
 
 ## Requirements
 
+### Claude.ai Network Allowlist
+
+When using this skill in Claude.ai Projects, you must whitelist `api.github.com` in your project's network settings:
+
+1. Go to your Claude Project settings
+2. Find **Network/Egress settings**
+3. Add `api.github.com` to the allowed domains
+4. **Start a new chat** (network settings load at conversation start)
+
+> **Note:** The domain `github.com` (without `api.`) is not sufficient - the REST API uses `api.github.com`.
+
+### GitHub Personal Access Token
+
 A GitHub Personal Access Token (PAT) is required.
 
 ### Fine-grained PAT
