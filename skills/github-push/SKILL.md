@@ -33,18 +33,26 @@ Create at: https://github.com/settings/tokens?type=beta
 |------------|-------|----------|
 | Contents | Read and write | ✓ |
 | Metadata | Read | Auto-granted |
+| Workflows | Read and write | Only for `.github/workflows/*` |
 
 Setup:
 1. GitHub → Settings → Developer Settings → Fine-grained tokens
 2. Select "Only select repositories" → choose target repo(s)
 3. Permissions → Repository permissions → **Contents: Read and write**
-4. Generate token
+4. If pushing GitHub Actions workflows: also enable **Workflows: Read and write**
+5. Generate token
+
+> **Note:** Pushing files to `.github/workflows/` requires the Workflows permission. Without it, you'll get a 403 error even if Contents permission is granted.
 
 ### Classic PAT (alternative)
 
 Create at: https://github.com/settings/tokens → "Generate new token (classic)"
 
-Scope: `repo` (full) or `public_repo` (public repos only)
+| Scope | Use case |
+|-------|----------|
+| `repo` | Full access (includes workflows) |
+| `public_repo` | Public repos only |
+| `workflow` | Required if using fine-grained scopes and pushing workflows |
 
 ## Python Script Usage
 
