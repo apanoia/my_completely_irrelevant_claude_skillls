@@ -7,6 +7,7 @@ A collection of Claude skills for use in Claude Projects.
 | Skill | Description |
 |-------|-------------|
 | [github-cli](skills/github-cli/) | GitHub CLI (`gh`) wrapper for repos, branches, PRs, issues, releases |
+| [github-deploy](skills/github-deploy/) | Deploy GitHub repos to remote servers via SSH with auto-detected build/start |
 | [self-extracting-script](skills/self-extracting-script/) | Create self-extracting Bash scripts from any payload |
 
 ## Installation
