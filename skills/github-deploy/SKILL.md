@@ -9,36 +9,66 @@ Deploy GitHub repositories to remote servers. Claude handles the entire workflow
 
 ## Prerequisites
 
-### 1. Install SSH client (once per session)
+### 1. Claude.ai Network Allowlist (User must configure)
+
+The user must add these to their project's allowed domains:
+- `api.github.com` (for gh CLI)
+- Server hostname or IP (for SSH outbound connections)
+
+### 2. GitHub Token (User provides)
+
+Claude should ask the user for their GitHub PAT if not already available.
+
+### 3. SSH Key (User provides)
+
+Claude should ask the user for their SSH private key to connect to the server.
+
+---
+
+## Claude's Setup Steps
+
+When a user requests a deployment, Claude should:
+
+### Step 1: Install SSH client
 
 ```bash
 apt-get update && apt-get install -y openssh-client
 ```
 
-### 2. Claude.ai Network Allowlist
+### Step 2: Ask user for required information
 
-Add to your project's allowed domains:
-- `api.github.com` (for gh CLI)
-- Your server's hostname or IP (for SSH)
+Claude asks the user:
+1. **GitHub repo** - "Which repository do you want to deploy?" (e.g., `owner/repo`)
+2. **Server** - "What's the SSH connection string?" (e.g., `user@server.com`)
+3. **SSH key** - "Please paste your SSH private key for the server"
+4. **Deploy path** (optional) - "Where should I deploy? (default: `/opt/<repo-name>`)"
+5. **GitHub token** (if private repo) - "Please provide your GitHub PAT"
 
-### 3. SSH Key
+### Step 3: Save SSH key securely
 
-The user must provide an SSH private key. Save it to a file:
+Once the user provides the key, Claude saves it:
 
 ```bash
 cat << 'EOF' > /tmp/deploy_key
------BEGIN OPENSSH PRIVATE KEY-----
-... key content ...
------END OPENSSH PRIVATE KEY-----
+<paste user's key here>
 EOF
 chmod 600 /tmp/deploy_key
 ```
 
-### 4. GitHub Token
+### Step 4: Set up environment
 
 ```bash
-export GH_TOKEN="github_pat_xxxx"
+export GH_TOKEN="<user's token>"
+SSH_CMD="ssh -i /tmp/deploy_key -o StrictHostKeyChecking=no <user@server>"
 ```
+
+### Step 5: Test connection
+
+```bash
+$SSH_CMD "echo '✅ Connected successfully'"
+```
+
+---
 
 ## Deployment Workflow
 
