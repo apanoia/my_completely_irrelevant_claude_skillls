@@ -1,0 +1,253 @@
+---
+name: github-deploy
+description: Deploy GitHub repositories to remote servers via SSH. Claude reads the README, understands build/start instructions, and executes deployment commands over SSH. Supports rollback on failure.
+---
+
+# GitHub Deploy Skill
+
+Deploy GitHub repositories to remote servers. Claude handles the entire workflow: fetching the README, understanding build instructions, and executing deployment via SSH.
+
+## Prerequisites
+
+### 1. Install SSH client (once per session)
+
+```bash
+apt-get update && apt-get install -y openssh-client
+```
+
+### 2. Claude.ai Network Allowlist
+
+Add to your project's allowed domains:
+- `api.github.com` (for gh CLI)
+- Your server's hostname or IP (for SSH)
+
+### 3. SSH Key
+
+The user must provide an SSH private key. Save it to a file:
+
+```bash
+cat << 'EOF' > /tmp/deploy_key
+-----BEGIN OPENSSH PRIVATE KEY-----
+... key content ...
+-----END OPENSSH PRIVATE KEY-----
+EOF
+chmod 600 /tmp/deploy_key
+```
+
+### 4. GitHub Token
+
+```bash
+export GH_TOKEN="github_pat_xxxx"
+```
+
+## Deployment Workflow
+
+Claude follows these steps:
+
+### Step 1: Fetch and Read README
+
+```bash
+gh api repos/OWNER/REPO/contents/README.md --jq '.content' | base64 -d
+```
+
+Claude reads the output and identifies:
+- Build commands (install dependencies, compile, etc.)
+- Start command (how to run the application)
+- Environment variables needed
+- Any special requirements
+
+### Step 2: Detect Project Type
+
+Check for project files to determine build system:
+
+```bash
+gh api repos/OWNER/REPO/contents --jq '.[].name'
+```
+
+See `references/build-patterns.md` for detection patterns.
+
+### Step 3: SSH to Server and Deploy
+
+```bash
+SSH_CMD="ssh -i /tmp/deploy_key -o StrictHostKeyChecking=no user@server"
+
+# Test connection
+$SSH_CMD "echo 'Connected successfully'"
+
+# Set deploy path
+DEPLOY_PATH="/opt/app"  # or user-specified path
+REPO_URL="https://github.com/OWNER/REPO.git"
+# For private repos with token:
+REPO_URL="https://${GH_TOKEN}@github.com/OWNER/REPO.git"
+```
+
+### Step 4: Clone or Update Repository
+
+```bash
+$SSH_CMD << 'DEPLOY'
+set -e
+DEPLOY_PATH="/opt/app"
+REPO_URL="https://github.com/OWNER/REPO.git"
+
+if [ -d "$DEPLOY_PATH/.git" ]; then
+    echo "📦 Updating existing repo..."
+    cd "$DEPLOY_PATH"
+    git rev-parse HEAD > .last-good-commit
+    git pull
+else
+    echo "📦 Cloning repo..."
+    mkdir -p "$(dirname $DEPLOY_PATH)"
+    git clone "$REPO_URL" "$DEPLOY_PATH"
+    cd "$DEPLOY_PATH"
+    git rev-parse HEAD > .last-good-commit
+fi
+DEPLOY
+```
+
+### Step 5: Build
+
+Based on README analysis, run appropriate build commands:
+
+```bash
+$SSH_CMD << 'BUILD'
+set -e
+cd /opt/app
+
+# Example for Node.js
+npm install
+npm run build
+
+# Example for Python
+python -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+# Example for Rust
+cargo build --release
+BUILD
+```
+
+### Step 6: Start Application
+
+```bash
+$SSH_CMD << 'START'
+cd /opt/app
+
+# Stop existing process if any (example patterns)
+pkill -f "node server.js" || true
+pkill -f "python main.py" || true
+
+# Start in background with nohup
+nohup npm start > app.log 2>&1 &
+# or
+nohup python main.py > app.log 2>&1 &
+
+echo "✅ Application started"
+START
+```
+
+### Step 7: Verify (Optional)
+
+If a health check endpoint is known:
+
+```bash
+$SSH_CMD "sleep 3 && curl -s http://localhost:3000/health || echo 'No health check'"
+```
+
+## Rollback on Failure
+
+If any step fails:
+
+```bash
+$SSH_CMD << 'ROLLBACK'
+set -e
+cd /opt/app
+
+if [ -f .last-good-commit ]; then
+    echo "⚠️ Rolling back to last good commit..."
+    git checkout $(cat .last-good-commit)
+    
+    # Re-run build (adjust based on project type)
+    npm install
+    
+    # Restart
+    pkill -f "node server.js" || true
+    nohup npm start > app.log 2>&1 &
+    
+    echo "✅ Rollback complete"
+else
+    echo "❌ No rollback point available"
+fi
+ROLLBACK
+```
+
+## Example Full Deployment
+
+User request: "Deploy github.com/acme/webapp to user@prod.server.com"
+
+Claude executes:
+
+```bash
+# Setup
+export GH_TOKEN="..."
+SSH_CMD="ssh -i /tmp/deploy_key -o StrictHostKeyChecking=no user@prod.server.com"
+
+# 1. Read README
+gh api repos/acme/webapp/contents/README.md --jq '.content' | base64 -d
+
+# 2. Claude analyzes: "This is a Node.js app. Build: npm install && npm run build. Start: npm start"
+
+# 3. Deploy
+$SSH_CMD << 'EOF'
+set -e
+cd /opt || mkdir -p /opt
+
+if [ -d /opt/webapp/.git ]; then
+    cd /opt/webapp
+    git rev-parse HEAD > .last-good-commit
+    git pull
+else
+    git clone https://github.com/acme/webapp.git /opt/webapp
+    cd /opt/webapp
+    git rev-parse HEAD > .last-good-commit
+fi
+
+npm install
+npm run build
+
+pkill -f "node" || true
+nohup npm start > app.log 2>&1 &
+echo "✅ Deployed successfully"
+EOF
+```
+
+## Security Notes
+
+- SSH keys are stored temporarily in `/tmp/` and should be removed after use
+- For private repos, the GitHub token is embedded in the clone URL
+- Use `StrictHostKeyChecking=no` only if acceptable; otherwise verify host keys manually first
+- Consider using deploy keys with limited repo access instead of full PATs
+
+## Environment Variables
+
+Pass environment variables to the remote server:
+
+```bash
+$SSH_CMD << EOF
+export NODE_ENV=production
+export PORT=3000
+export DATABASE_URL="postgres://..."
+
+cd /opt/app
+nohup npm start > app.log 2>&1 &
+EOF
+```
+
+Or create a `.env` file:
+
+```bash
+$SSH_CMD "cat > /opt/app/.env << 'ENVFILE'
+NODE_ENV=production
+PORT=3000
+ENVFILE"
+```
