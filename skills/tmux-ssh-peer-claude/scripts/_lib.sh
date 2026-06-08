@@ -54,38 +54,42 @@ current_pane_spec() {
   tmux display-message -t "$TMUX_PANE" -p '#{session_name}:#{window_index}.#{pane_index}'
 }
 
-# whoami_peer — discover this pane's own alias by querying local mDNS
-# adverts for the one whose tmux_target matches the current pane spec.
-# Hard-fails if no matching advert (this pane hasn't run peer-publish.sh).
+# alias_file_for_pane <pane-spec>
+#   Returns the path to the per-pane alias file. peer-publish.sh stamps
+#   this file at startup; whoami_peer + peer-list's local-classification
+#   read it. Path: ${XDG_RUNTIME_DIR:-/tmp}/tmuxpeer/<encoded-pane>.alias
+#   where : / . in the pane spec are mapped to _.
+#
+#   This decouples self-identification from the mDNS host field, which
+#   avahi may suffix-churn across daemon restarts (e.g. on WSL2 with
+#   mirrored networking, avahi can self-conflict-detect across its own
+#   multi-iface adverts and bump to DESKTOP-XXX-2, -3, ...). Diagnosed
+#   by the WSL2 inference peer (DESKTOP-DN94MQQ-infra).
+alias_file_for_pane() {
+  local pane="$1"
+  local enc
+  enc=$(printf '%s' "$pane" | tr ':/.' '___')
+  printf '%s/tmuxpeer/%s.alias\n' "${XDG_RUNTIME_DIR:-/tmp}" "$enc"
+}
+
+# whoami_peer — identify this pane's own published alias by reading the
+# alias file peer-publish.sh stamped at startup. The advert's host field
+# is NOT used (avahi may suffix-churn it across daemon restarts).
 whoami_peer() {
-  local pane me alias
+  local pane file alias
   pane=$(current_pane_spec)
-  me=$(this_hostname)
-  alias=$(
-    avahi-browse -tprk "$SERVICE_TYPE" 2>/dev/null \
-      | awk -F';' -v me="$me" -v want_pane="$pane" '
-          $1 == "=" && $3 == "IPv4" {
-            host_short = $7
-            sub(/\.local\.?$/, "", host_short)
-            if (host_short != me) next
-            n = split($10, parts, /" "/)
-            for (i = 1; i <= n; i++) {
-              tok = parts[i]
-              gsub(/^"|"$/, "", tok)
-              if (tok ~ /^tmux_target=/) {
-                sub(/^tmux_target=/, "", tok)
-                if (tok == want_pane) { print $4; exit }
-              }
-            }
-          }
-        '
-  )
-  if [[ -z "$alias" ]]; then
-    echo "ERROR: this pane ($pane) has no mDNS advert" >&2
+  file=$(alias_file_for_pane "$pane")
+  if [[ ! -f "$file" ]]; then
+    echo "ERROR: this pane ($pane) has no local alias file ($file)" >&2
     echo "Run 'peer-publish.sh --label <x> &' in this pane first." >&2
     exit 8
   fi
-  echo "$alias"
+  alias=$(<"$file")
+  if [[ -z "$alias" ]]; then
+    echo "ERROR: alias file $file is empty (stale publisher?)" >&2
+    exit 8
+  fi
+  printf '%s\n' "$alias"
 }
 
 # verify_peer_empty <ansi-preserving-capture>

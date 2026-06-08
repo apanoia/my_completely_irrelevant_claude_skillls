@@ -6,6 +6,13 @@
 #
 # Output (tab-separated):
 #   alias    transport    host:port    tmux_target
+#
+# Classification: an advert is "local" if a per-pane alias file exists
+# at ${XDG_RUNTIME_DIR:-/tmp}/tmuxpeer/<encoded-target>.alias AND its
+# content matches the advert's alias. This is robust to avahi host-name
+# churn (the advert's host field may diverge from `hostname` if avahi
+# bumped due to multi-iface self-conflict). Adverts without a matching
+# local alias file are "ssh".
 
 set -euo pipefail
 
@@ -17,8 +24,6 @@ if ! command -v avahi-browse >/dev/null 2>&1; then
   exit 4
 fi
 
-LOCAL_HOST=$(this_hostname)
-
 # Self-pane spec (only set if we're in tmux). Used to filter out our
 # OWN advert from the listing — but not other same-host panes.
 SELF_PANE=""
@@ -26,20 +31,13 @@ if [[ -n "${TMUX_PANE:-}" ]]; then
   SELF_PANE=$(tmux display-message -t "$TMUX_PANE" -p '#{session_name}:#{window_index}.#{pane_index}' 2>/dev/null || true)
 fi
 
-# avahi-browse -p output (one "=" line per resolved service):
-#   =;<iface>;<proto>;<name>;<type>;<domain>;<host>;<addr>;<port>;<txt>
-# Collect rows into a buffer so we can emit a stderr nudge if empty
-# without polluting stdout (stdout stays machine-parseable for callers
-# that pipe peer-list into awk/grep).
-OUTPUT=$(
+# Stage 1: awk extracts (alias, host, port, tmux_target) per advert.
+RAW=$(
   avahi-browse -tprk "$SERVICE_TYPE" 2>/dev/null \
-    | awk -F';' -v me="$LOCAL_HOST" -v self_pane="$SELF_PANE" '
+    | awk -F';' '
         $1 == "=" && $3 == "IPv4" {
           host = $7
           port = $9
-          host_short = host
-          sub(/\.local\.?$/, "", host_short)
-          transport = (host_short == me) ? "local" : "ssh"
           tmux_target = ""
           n = split($10, parts, /" "/)
           for (i = 1; i <= n; i++) {
@@ -50,16 +48,30 @@ OUTPUT=$(
               tmux_target = tok
             }
           }
-          # Skip OUR own advert (same host AND same pane spec).
-          if (transport == "local" && self_pane != "" && tmux_target == self_pane) next
-          printf "%s\t%s\t%s:%s\t%s\n", $4, transport, host, port, tmux_target
+          printf "%s\t%s\t%s\t%s\n", $4, host, port, tmux_target
         }
-      ' \
-    | sort -u
+      '
 )
 
-if [[ -z "$OUTPUT" ]]; then
+# Stage 2: shell loop classifies local-vs-ssh via alias-file lookup +
+# content match, then filters out our own pane.
+declare -a ROWS=()
+while IFS=$'\t' read -r alias host port tmux_target; do
+  [[ -z "$alias" ]] && continue
+  alias_file=$(alias_file_for_pane "$tmux_target")
+  transport="ssh"
+  if [[ -f "$alias_file" ]] && [[ "$(<"$alias_file")" == "$alias" ]]; then
+    transport="local"
+  fi
+  # Skip OUR own advert (local AND same pane spec as ours).
+  if [[ "$transport" == "local" && -n "$SELF_PANE" && "$tmux_target" == "$SELF_PANE" ]]; then
+    continue
+  fi
+  ROWS+=("$(printf '%s\t%s\t%s:%s\t%s' "$alias" "$transport" "$host" "$port" "$tmux_target")")
+done <<< "$RAW"
+
+if [[ ${#ROWS[@]} -eq 0 ]]; then
   echo "no peers visible — check avahi-daemon is running, at least one pane has run peer-publish.sh --label <x>, and the LAN allows mDNS multicast" >&2
 else
-  printf '%s\n' "$OUTPUT"
+  printf '%s\n' "${ROWS[@]}" | sort -u
 fi
