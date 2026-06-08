@@ -126,6 +126,40 @@ elevation — `Access denied (Error 5)` from a normal shell just means
 "run as admin", not that the rule is missing. Repeat for any other
 LAN-facing WSL port (mDNS is UDP 5353; plus your app ports).
 
+## avahi host-name churn (multi-interface self-conflict)
+
+On WSL2 with mirrored networking the distro has several interfaces
+(`eth0`, `eth1`, `docker0`, `lo`), and avahi announces the host name on
+**all** of them. Across daemon restarts avahi's conflict detector can
+trip on its own lingering/reflected record and bump the name —
+`DESKTOP-X` -> `DESKTOP-X-2` -> `-3` ... (journal: `Host name conflict,
+retrying with DESKTOP-X-2 ... Server startup complete. Host name is
+DESKTOP-X-2.local`). Nothing live holds the plain name
+(`avahi-resolve-host-name <name>.local` times out), so it's a
+self-conflict, not a real peer.
+
+Why it matters: the kernel `hostname` stays put, but every service
+advert's **host field** now carries the bumped name. The skill's self-id
+is robust to this (it reads a per-pane alias file, not the advert host),
+but anything keying off the advert host vs `hostname` will mismatch.
+
+Durable fix - pin a stable name on the LAN interface only:
+
+```bash
+sudo tee /etc/avahi/avahi-daemon.conf >/dev/null <<EOF
+[server]
+host-name=DESKTOP-X            # your stable name, == `hostname`
+allow-interfaces=eth1          # LAN iface only - stops multi-iface self-conflict
+use-ipv4=yes
+use-ipv6=yes
+
+[publish]
+publish-addresses=yes
+EOF
+sudo systemctl restart avahi-daemon
+avahi-resolve-host-name -4 DESKTOP-X.local   # should resolve to your LAN IP
+```
+
 ## SSH config on peer hosts
 
 Once mirrored networking is on, the WSL2 distro publishes itself under a mDNS name (usually `<distro-hostname>.local`).
