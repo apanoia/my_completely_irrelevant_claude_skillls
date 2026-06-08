@@ -52,7 +52,25 @@ ALIAS="$(this_hostname)-${LABEL}"
 ALIAS_FILE=$(alias_file_for_pane "$PANE_SPEC")
 
 mkdir -p "$(dirname "$ALIAS_FILE")"
-printf '%s\n' "$ALIAS" > "$ALIAS_FILE"
+# Collision-detect: noclobber makes the write atomic, fails if the file
+# exists. Surfaces existing content + recovery so the operator decides
+# instead of silently stomping another publisher that owns the same
+# pane slot. Flagged by kb-orchestrator (7:1) after a v3-migration race
+# where two publishers briefly shared a pane.
+if ! (set -o noclobber; printf '%s\n' "$ALIAS" > "$ALIAS_FILE") 2>/dev/null; then
+  existing=$(cat "$ALIAS_FILE" 2>/dev/null || true)
+  {
+    echo "ERROR: alias file already exists at $ALIAS_FILE"
+    echo "  existing: ${existing:-<empty/unreadable>}"
+    echo "  ours:     $ALIAS"
+    echo "Another publisher likely owns this pane slot. Investigate via:"
+    echo "  ps auxf | grep avahi-publish-service"
+    echo "If a live process matches, kill it before re-publishing (or pick a different label)."
+    echo "If no live process matches (stale file from SIGKILL'd publisher), remove the file:"
+    echo "  rm '$ALIAS_FILE'"
+  } >&2
+  exit 10
+fi
 trap 'rm -f "$ALIAS_FILE"' EXIT
 
 # NOT exec'd. We keep the bash shell alive so the EXIT trap fires when
