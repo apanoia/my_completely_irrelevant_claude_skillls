@@ -9,6 +9,7 @@ A collection of Claude skills for use in Claude Projects.
 | [github-cli](skills/github-cli/) | GitHub CLI (`gh`) wrapper for repos, branches, PRs, issues, releases |
 | [github-deploy](skills/github-deploy/) | Deploy GitHub repos to remote servers via SSH with auto-detected build/start |
 | [self-extracting-script](skills/self-extracting-script/) | Create self-extracting Bash scripts from any payload |
+| [tmux-ssh-peer-claude](skills/tmux-ssh-peer-claude/) | Symmetric LAN peer messaging between Claude Code instances via mDNS auto-discovery + tmux send-keys (same-host bypasses ssh, remote LAN peers via ssh+tmux) |
 
 ## Installation
 
