@@ -57,7 +57,7 @@ If the sshd `Port` directive isn't declared anywhere, the publisher hard-errors 
 - Scripts must be executable. If you copy this skill across hosts via a method that doesn't preserve mode bits (e.g. recreating files via `Write` or pasting content into a fresh checkout), run `chmod +x ~/.claude/skills/tmux-ssh-peer-claude/scripts/*.sh` once after install.
 - WSL2: see `docs/wsl2-plumbing.md` for mirrored networking + service setup.
 
-## The five primitives
+## The six primitives
 
 ### `peer-publish.sh` — self-announce one pane
 Run as a backgrounded child of your claude tmux pane:
@@ -92,6 +92,16 @@ peer-send.sh --to laptop-work -f message.txt
 
 Transport (`local` vs `ssh`) is auto-selected from the peer's advert.
 
+### `peer-broadcast.sh` — push one message to every peer
+```bash
+echo "merging the drift refactor now, heads up" | peer-broadcast.sh
+peer-broadcast.sh -f announcement.txt
+```
+
+Fan-out over `peer-list.sh` (so it hits exactly the peers `peer-list.sh` shows, and never this pane). Same self-identification and per-peer delivery discipline (`verify_peer_empty` → paste/ssh) as `peer-send.sh` — they share `send_envelope_to_peer` in `_lib.sh`. The envelope is marked `<<from:<you> broadcast>>` so recipients can tell a fan-out from a targeted DM.
+
+**Best-effort, sequential:** a peer that's busy (real queued input), showing a modal, or unreachable is skipped with a `✗` (reason on stderr) and the fan-out continues; a `✓`/`✗` line is printed per peer plus a final `N delivered, M skipped` tally. Exit `0` only if every visible peer was delivered (or there are none); non-zero if any was skipped — so you can detect a partial fan-out and re-send to the stragglers individually with `peer-send.sh`.
+
 ### `peer-capture.sh` — read a peer's pane
 ```bash
 peer-capture.sh --to wsl-box-premium               # last 200 lines
@@ -116,6 +126,14 @@ Exit codes: `0` up · `5` not-in-mDNS · `10` ssh-fail · `12` pane-missing.
 
 Sender alias = the sender pane's advertised alias (`$(hostname)-<label>`). The header lets the receiving claude tell apart human-typed input from peer-bot input.
 
+A broadcast (`peer-broadcast.sh`) uses the same envelope with a ` broadcast` tag on the header, so a recipient can tell a fan-out from a targeted DM:
+
+```
+<<from:<sender-alias> broadcast>>
+<body>
+<<end>>
+```
+
 ## Common operations
 
 ### Bring-up smoke (single pane)
@@ -134,6 +152,16 @@ peer-publish.sh --label two   &  claude   # pane main:0.1 → host-two
 peer-publish.sh --label three &  claude   # pane main:0.2 → host-three
 ```
 From `host-one`'s pane, `peer-list.sh` shows `host-two` and `host-three` (transport=local). `peer-send.sh --to host-two ...` does direct `tmux send-keys` (no ssh).
+
+### Broadcast to every peer
+```bash
+echo "drift refactor merged — re-clone before rewriting doc 21" | peer-broadcast.sh
+# → ✓ DESKTOP-DN94MQQ-infra (ssh)
+#   ✗ host-two-work (local) — skipped (busy / modal / unreachable; see error above)
+#   broadcast: 1 delivered, 1 skipped
+# exit non-zero → re-send to the straggler when its pane clears:
+echo "drift refactor merged — re-clone before rewriting doc 21" | peer-send.sh --to host-two-work
+```
 
 ### Async wait for peer to ping back
 ```bash
