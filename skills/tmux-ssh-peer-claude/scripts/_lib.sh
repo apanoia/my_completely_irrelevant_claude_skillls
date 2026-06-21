@@ -184,3 +184,60 @@ resolve_peer() {
   fi
   printf '%s\n' "$line"
 }
+
+# send_envelope_to_peer <transport> <host> <port> <tmux_target> <envelope>
+#   Deliver a prepared envelope to ONE already-resolved peer: capture the
+#   peer pane, run verify_peer_empty (paste only into a safe prompt), then
+#   paste via direct tmux (local) or ssh+tmux (ssh).
+#
+#   Self-contained on purpose — it must NOT rely on `set -e`, because it
+#   is called both standalone by peer-send.sh AND inside an `if` by
+#   peer-broadcast.sh, and bash suppresses `set -e` inside a function
+#   invoked in a condition. Every failure path is therefore an explicit
+#   return. Returns:
+#     0      delivered
+#     6      unknown transport
+#     11/12  verify_peer_empty refused (peer busy / modal dialog)
+#     1      capture or paste/ssh transport failure
+send_envelope_to_peer() {
+  local transport="$1" host="$2" port="$3" tmux_target="$4" envelope="$5"
+  local peer_capture tmp
+
+  # Verify-empty-first: capture with -e (preserve ANSI) so verify_peer_empty
+  # can tell autocomplete ghost-text from real queued input.
+  case "$transport" in
+    local) peer_capture=$(tmux capture-pane -t "$tmux_target" -p -e) || return 1 ;;
+    ssh)   peer_capture=$(ssh -o BatchMode=yes -p "$port" "$host" tmux capture-pane -t "$tmux_target" -p -e) || return 1 ;;
+    *)     echo "ERROR: unknown transport '$transport' for '$tmux_target'" >&2; return 6 ;;
+  esac
+
+  verify_peer_empty "$peer_capture" || return $?
+
+  case "$transport" in
+    local)
+      # load-buffer reads the file into a tmux buffer synchronously, so the
+      # temp is safe to remove immediately after — no EXIT/RETURN trap needed
+      # (a trap would be wrong here anyway: this runs in a per-peer loop).
+      tmp=$(mktemp /tmp/tmux-ssh-peer.XXXXXX)
+      printf '%s' "$envelope" > "$tmp"
+      tmux load-buffer "$tmp" || { rm -f "$tmp"; return 1; }
+      rm -f "$tmp"
+      tmux paste-buffer -t "$tmux_target" || return 1
+      sleep 1
+      tmux send-keys -t "$tmux_target" Enter || return 1
+      ;;
+    ssh)
+      printf '%s' "$envelope" | ssh -o BatchMode=yes -p "$port" "$host" "
+        set -euo pipefail
+        tmp=\$(mktemp /tmp/tmux-ssh-peer.XXXXXX)
+        cat > \"\$tmp\"
+        tmux load-buffer \"\$tmp\"
+        tmux paste-buffer -t '$tmux_target'
+        sleep 1
+        tmux send-keys -t '$tmux_target' Enter
+        rm -f \"\$tmp\"
+      " || return 1
+      ;;
+  esac
+  return 0
+}

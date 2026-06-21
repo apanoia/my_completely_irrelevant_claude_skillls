@@ -64,39 +64,6 @@ fi
 
 ENVELOPE=$'<<from:'"$ME"$'>>\n'"$BODY"$'\n<<end>>'
 
-# Verify-empty-first: capture the peer's pane (with -e to preserve ANSI
-# so verify_peer_empty can distinguish autocomplete ghost-text from real
-# queued input) and decide whether to paste.
-case "$TRANSPORT" in
-  local) PEER_CAPTURE=$(tmux capture-pane -t "$TMUX_TARGET" -p -e) ;;
-  ssh)   PEER_CAPTURE=$(ssh -o BatchMode=yes -p "$PORT" "$HOST" tmux capture-pane -t "$TMUX_TARGET" -p -e) ;;
-esac
-verify_peer_empty "$PEER_CAPTURE" || exit $?
-
-case "$TRANSPORT" in
-  local)
-    TMP=$(mktemp /tmp/tmux-ssh-peer.XXXXXX)
-    trap 'rm -f "$TMP"' EXIT
-    printf '%s' "$ENVELOPE" > "$TMP"
-    tmux load-buffer "$TMP"
-    tmux paste-buffer -t "$TMUX_TARGET"
-    sleep 1
-    tmux send-keys -t "$TMUX_TARGET" Enter
-    ;;
-  ssh)
-    printf '%s' "$ENVELOPE" | ssh -o BatchMode=yes -p "$PORT" "$HOST" "
-      set -euo pipefail
-      tmp=\$(mktemp /tmp/tmux-ssh-peer.XXXXXX)
-      cat > \"\$tmp\"
-      tmux load-buffer \"\$tmp\"
-      tmux paste-buffer -t '$TMUX_TARGET'
-      sleep 1
-      tmux send-keys -t '$TMUX_TARGET' Enter
-      rm -f \"\$tmp\"
-    "
-    ;;
-  *)
-    echo "ERROR: unknown transport '$TRANSPORT' for peer '$TO'" >&2
-    exit 6
-    ;;
-esac
+# Delivery (capture → verify_peer_empty → paste/ssh) lives in _lib.sh's
+# send_envelope_to_peer, shared verbatim with peer-broadcast.sh.
+send_envelope_to_peer "$TRANSPORT" "$HOST" "$PORT" "$TMUX_TARGET" "$ENVELOPE" || exit $?
